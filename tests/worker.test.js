@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
+const env={PILOT_TOKEN:'test-only',AI:{run:async(model)=>model.includes('stable-diffusion')?new Uint8Array([137,80,78,71,13,10,26,10]):{response:'mock reply'}},ASSETS:{fetch:async()=>new Response('asset')}};
+const call=(path='/api/chat',body={messages:[{role:'user',content:'Hello'}]},options={})=>worker.fetch(new Request('https://example.test'+path,{method:'POST',headers:{Authorization:'Bearer test-only','Content-Type':'application/json'},body:JSON.stringify(body),...options}),env);
+test('rejects unauthorized requests',async()=>assert.equal((await call('/api/chat',{}, {headers:{'Content-Type':'application/json'}})).status,401));
+test('rejects GET',async()=>assert.equal((await worker.fetch(new Request('https://example.test/api/chat'),env)).status,405));
+test('rejects empty messages',async()=>assert.equal((await call('/api/chat',{messages:[]})).status,400));
+test('rejects system role',async()=>assert.equal((await call('/api/chat',{messages:[{role:'system',content:'x'}]})).status,400));
+test('rejects wrong content type',async()=>assert.equal((await call('/api/chat',{}, {headers:{Authorization:'Bearer test-only','Content-Type':'text/plain'}})).status,415));
+test('rejects malformed JSON',async()=>assert.equal((await call('/api/chat',{}, {body:'{'})).status,400));
+test('rejects oversized body',async()=>assert.equal((await call('/api/chat',{}, {body:'x'.repeat(97000)})).status,413));
+test('chat contract with mocked provider',async()=>assert.deepEqual(await (await call()).json(),{reply:'mock reply'}));
+test('rejects blank image prompt',async()=>assert.equal((await call('/api/image',{prompt:' '})).status,400));
+test('image contract with mocked provider',async()=>assert.equal((await call('/api/image',{prompt:'sky'})).headers.get('Content-Type'),'image/png'));
+test('asset security headers',async()=>assert.equal((await worker.fetch(new Request('https://example.test/'),env)).headers.get('X-Frame-Options'),'DENY'));
+test('provider failure returns 502',async()=>{const request=new Request('https://example.test/api/chat',{method:'POST',headers:{Authorization:'Bearer test-only','Content-Type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:'hi'}]})});assert.equal((await worker.fetch(request,{...env,AI:{run:async()=>{throw Error('offline')}}})).status,502);});
