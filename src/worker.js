@@ -23,7 +23,7 @@ export default { async fetch(request, env) {
  }
  const {messages}=payload;
  if(!Array.isArray(messages)||!messages.length||messages.length>20||messages.some(m=>!m||!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>4000)||messages.at(-1).role!=="user") return Response.json({error:"Invalid messages"},{status:400});
- const result=await env.AI.run(env.CHAT_MODEL || "@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"You are Gagu AI, a helpful multilingual assistant. Be accurate and acknowledge uncertainty."},...messages],max_tokens:768});
+ const result=await env.AI.run(env.CHAT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast",{messages:[{role:"system",content:"You are Gagu AI, a helpful multilingual assistant. Be accurate and acknowledge uncertainty."},...messages],max_tokens:768});
  if(typeof result.response!=="string") throw new Error("Invalid provider response");
  return Response.json({reply:result.response});
  } catch (error) {console.error("AI request failed",error?.name,error?.message);const detail=String(error?.message||"");const reason=/quota|limit|neurons|429/i.test(detail)?"quota_or_rate_limit":/model|not found|404/i.test(detail)?"model_unavailable":/binding|undefined/i.test(detail)?"binding_error":"provider_error";return Response.json({error:"AI provider request failed ("+reason+").",reason},{status:502});}
