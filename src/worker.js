@@ -1,11 +1,14 @@
 export default { async fetch(request, env) {
  const url = new URL(request.url);
- if (!["/api/chat","/api/image"].includes(url.pathname)) return env.ASSETS.fetch(request);
+ if (!["/api/chat","/api/image"].includes(url.pathname)) {const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);headers.set("X-Content-Type-Options","nosniff");headers.set("Referrer-Policy","no-referrer");headers.set("X-Frame-Options","DENY");headers.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");return new Response(asset.body,{status:asset.status,headers});}
  if (request.method !== "POST") return Response.json({error:"Method not allowed"},{status:405});
  // Private pilot only: configure PILOT_TOKEN as a Worker secret.
  if (!env.PILOT_TOKEN || request.headers.get("Authorization") !== "Bearer "+env.PILOT_TOKEN) return Response.json({error:"Pilot access required"},{status:401});
  try {
- const raw=await request.text();
+ if(!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))return Response.json({error:"JSON required"},{status:415});
+ const reader=request.body?.getReader();if(!reader)return Response.json({error:"Missing body"},{status:400});
+ const decoder=new TextDecoder();let raw="",size=0;
+ while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>96000){await reader.cancel();return Response.json({error:"Request too large"},{status:413});}raw+=decoder.decode(value,{stream:true});}raw+=decoder.decode();
  if(raw.length>24000) return Response.json({error:"Request too large"},{status:413});
  let payload;try{payload=JSON.parse(raw);}catch{return Response.json({error:"Invalid JSON"},{status:400});}
  if(!payload||typeof payload!=="object")return Response.json({error:"Invalid request"},{status:400});
