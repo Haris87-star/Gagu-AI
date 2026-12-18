@@ -1,9 +1,11 @@
 export default { async fetch(request, env) {
  const url = new URL(request.url);
+ if(url.pathname==="/api/health")return Response.json({status:"ok",aiBinding:!!env.AI,pilotConfigured:!!env.PILOT_TOKEN},{headers:{"Cache-Control":"no-store"}});
  if (!["/api/chat","/api/image"].includes(url.pathname)) {const asset=await env.ASSETS.fetch(request);const headers=new Headers(asset.headers);headers.set("X-Content-Type-Options","nosniff");headers.set("Referrer-Policy","no-referrer");headers.set("X-Frame-Options","DENY");headers.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");return new Response(asset.body,{status:asset.status,headers});}
  if (request.method !== "POST") return Response.json({error:"Method not allowed"},{status:405});
  // Private pilot only: configure PILOT_TOKEN as a Worker secret.
- if (!env.PILOT_TOKEN || request.headers.get("Authorization") !== "Bearer "+env.PILOT_TOKEN) return Response.json({error:"Pilot access required"},{status:401});
+ if(!env.PILOT_TOKEN)return Response.json({error:"Server setup incomplete: configure PILOT_TOKEN in Cloudflare."},{status:503});
+ if (request.headers.get("Authorization") !== "Bearer "+env.PILOT_TOKEN) return Response.json({error:"Pilot access required"},{status:401});
  try {
  if(!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))return Response.json({error:"JSON required"},{status:415});
  const reader=request.body?.getReader();if(!reader)return Response.json({error:"Missing body"},{status:400});
@@ -23,5 +25,5 @@ export default { async fetch(request, env) {
  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"You are Gagu AI, a helpful multilingual assistant. Be accurate and acknowledge uncertainty."},...messages],max_tokens:768});
  if(typeof result.response!=="string") throw new Error("Invalid provider response");
  return Response.json({reply:result.response});
- } catch {return Response.json({error:"Unable to complete the request. Check configuration or try again."},{status:502});}
+ } catch (error) {console.error("AI request failed",error?.name,error?.message);return Response.json({error:"AI provider request failed. Check Workers AI model availability, quota and Worker logs."},{status:502});}
 }};
